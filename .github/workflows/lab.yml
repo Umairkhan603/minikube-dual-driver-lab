@@ -41,4 +41,8 @@ jobs:
         if: failure()
         run: |
           kubectl --context ${{ matrix.profile }} get events -A --sort-by=.lastTimestamp || true
-          minikube -p ${{ matrix.profile }} logs --problems || true
+          if [[ "${{ matrix.driver }}" == kvm2 ]]; then
+            sg libvirt -c 'minikube -p vm-lab logs --problems' || true
+          else
+            minikube -p docker-lab logs --problems || true
+          fi

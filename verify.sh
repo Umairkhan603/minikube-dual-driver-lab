@@ -18,7 +18,14 @@ k get pods -o wide
 k get svc web
 k get endpointslices -l kubernetes.io/service-name=web
 # A second path tests cluster DNS and the actual Service, independently of the tunnel.
-k exec deployment/web -- wget -qO- http://web.default.svc.cluster.local/ | grep -i 'Welcome to nginx'
+kubectl --context "$profile" -n kube-system rollout status deployment/coredns --timeout=180s
+for attempt in {1..12}; do
+  if k exec deployment/web -- wget -T 5 -qO- http://web.default.svc.cluster.local/ | grep -i 'Welcome to nginx'; then
+    break
+  fi
+  if (( attempt == 12 )); then echo "Service check failed"; exit 1; fi
+  sleep 3
+done
 body=$(mktemp)
 k port-forward --address 127.0.0.1 svc/web 8080:80 &
 pid=$!
