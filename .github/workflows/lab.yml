@@ -1,0 +1,44 @@
+name: Dual driver verification
+on:
+  workflow_dispatch:
+  push:
+    paths: [app.yaml, verify.sh, .github/workflows/lab.yml]
+permissions:
+  contents: read
+jobs:
+  nginx:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {profile: docker-lab, driver: docker}
+          - {profile: vm-lab, driver: kvm2}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare KVM on the disposable VM
+        if: matrix.driver == 'kvm2'
+        run: |
+          test -c /dev/kvm
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 libvirt-daemon-system libvirt-clients dnsmasq-base
+          sudo systemctl start libvirtd
+          sudo virsh net-list --all
+          sudo virsh net-start default || sudo virsh net-info default | grep -E 'Active: +yes'
+          sudo usermod -aG libvirt,kvm "$USER"
+      - name: Deploy and check both network paths
+        run: |
+          minikube version
+          if [[ "${{ matrix.driver }}" == kvm2 ]]; then
+            sg libvirt -c 'bash verify.sh vm-lab kvm2'
+          else
+            bash verify.sh docker-lab docker
+          fi
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl --context ${{ matrix.profile }} get events -A --sort-by=.lastTimestamp || true
+          minikube -p ${{ matrix.profile }} logs --problems || true
